@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bunga Lili Pink di Vas Bening</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #060608;
+    overflow: hidden;
+    font-family: "Georgia", "Times New Roman", serif;
+  }
+  canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .vase-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    display: grid;
+    place-items: center;
+  }
+
+  /* Tulisan yang menempel tepat di bagian depan gelas vas */
+  /* Tulisan di atas secarik kertas putih pada badan vas */
+  .vase-text-box {
+    position: absolute;
+    top: 73%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: clamp(128px, 14.5vw, 180px);
+    padding: 9px 11px;
+    text-align: center;
+    background: linear-gradient(170deg, #ffffff 0%, #fdf3f6 100%);
+    color: #2b131c;
+    border: 1px solid rgba(43, 19, 28, 0.28);
+    border-radius: 4px;
+    box-shadow:
+      0 6px 18px rgba(0, 0, 0, 0.55),
+      inset 0 0 0 2px rgba(255, 255, 255, 0.85);
+    text-shadow: none;
+    transition: transform 0.16s ease-out;
+  }
+
+  .vase-title {
+    font-size: clamp(10.5px, 1.1vw, 13px);
+    font-weight: bold;
+    letter-spacing: 0.5px;
+    color: #b01e56;
+    margin-bottom: 4px;
+    padding-bottom: 3px;
+    border-bottom: 1px dashed rgba(176, 30, 86, 0.3);
+  }
+
+  .vase-message {
+    font-size: clamp(9.5px, 1vw, 12px);
+    line-height: 1.32;
+    white-space: pre-line;
+    color: #2b131c;
+  }
+
+  /* Tombol & panel edit kata-kata */
+  .edit-toggle {
+    position: fixed;
+    bottom: 16px;
+    right: 16px;
+    z-index: 20;
+    pointer-events: auto;
+    background: rgba(255, 240, 246, 0.14);
+    color: #ffeef4;
+    border: 1px solid rgba(255, 205, 224, 0.35);
+    backdrop-filter: blur(8px);
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-family: system-ui, sans-serif;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .edit-toggle:hover {
+    background: rgba(255, 240, 246, 0.25);
+  }
+
+  .editor-panel {
+    position: fixed;
+    bottom: 56px;
+    right: 16px;
+    z-index: 20;
+    width: 270px;
+    background: rgba(24, 12, 18, 0.92);
+    border: 1px solid rgba(255, 185, 210, 0.3);
+    border-radius: 12px;
+    padding: 12px;
+    color: #fff;
+    font-family: system-ui, sans-serif;
+    font-size: 12px;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    backdrop-filter: blur(10px);
+  }
+  .editor-panel.open { display: flex; }
+  .editor-panel input,
+  .editor-panel textarea {
+    width: 100%;
+    border-radius: 6px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.08);
+    color: #fff;
+    padding: 7px 9px;
+    font-family: inherit;
+    font-size: 12px;
+  }
+  .editor-panel textarea { resize: vertical; min-height: 70px; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div class="vase-layer">
+  <div class="vase-text-box" id="vaseTextBox">
+    <div class="vase-title" id="vaseHeader">Untuk Kamu</div>
+    <div class="vase-message" id="vaseMsg">Semoga harimu
+selalu mekar & cerah</div>
+  </div>
+</div>
+
+<button class="edit-toggle" id="toggleBtn" type="button">Edit Kata-Kata</button>
+<div class="editor-panel" id="editorPanel">
+  <label>Judul di Vas:
+    <input id="inputTitle" type="text" value="Untuk Kamu">
+  </label>
+  <label>Tulisan di Gelas Vas:
+    <textarea id="inputMsg">Semoga harimu
+selalu mekar & cerah</textarea>
+  </label>
+</div>
+
+<script>
+// --- Kontrol Tulisan di Gelas Vas ---
+const toggleBtn = document.getElementById('toggleBtn');
+const editorPanel = document.getElementById('editorPanel');
+const inputTitle = document.getElementById('inputTitle');
+const inputMsg = document.getElementById('inputMsg');
+const vaseHeader = document.getElementById('vaseHeader');
+const vaseMsg = document.getElementById('vaseMsg');
+const vaseTextBox = document.getElementById('vaseTextBox');
+
+toggleBtn.addEventListener('click', () => editorPanel.classList.toggle('open'));
+inputTitle.addEventListener('input', () => { vaseHeader.textContent = inputTitle.value || 'Untuk Kamu'; });
+inputMsg.addEventListener('input', () => { vaseMsg.textContent = inputMsg.value; });
+
+// --- WebGL Bunga Lili Pink + Vas Kaca Bening ---
+const TAU = Math.PI * 2;
+const cv = document.getElementById('gl');
+const gl = cv.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+
+let _s = 20261203;
+function rand() { _s = (_s * 1664525 + 1013904223) >>> 0; return _s / 4294967296; }
+const rnd = (a, b) => a + rand() * (b - a);
+const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
+const smooth = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const LIGHT = norm([-0.32, 0.58, 0.75]);
+
+const PTS = [];
+function put(p, c, seed) {
+  PTS.push(p[0], p[1], p[2], c[0], c[1], c[2], seed);
+}
+
+function frame(center, axis) {
+  const Z = norm(axis);
+  let X = cross([0, 1, 0], Z);
+  if (Math.hypot(...X) < 1e-3) X = [1, 0, 0];
+  X = norm(X);
+  const Y = cross(Z, X);
+  return {
+    pt: p => [
+      center[0] + X[0] * p[0] + Y[0] * p[1] + Z[0] * p[2],
+      center[1] + X[1] * p[0] + Y[1] * p[1] + Z[1] * p[2],
+      center[2] + X[2] * p[0] + Y[2] * p[1] + Z[2] * p[2],
+    ],
+    dir: p => [
+      X[0] * p[0] + Y[0] * p[1] + Z[0] * p[2],
+      X[1] * p[0] + Y[1] * p[1] + Z[1] * p[2],
+      X[2] * p[0] + Y[2] * p[1] + Z[2] * p[2],
+    ],
+  };
+}
+
+function petalSurface(o) {
+  const N = 140, R = new Float32Array(N + 1), Zt = new Float32Array(N + 1), PH = new Float32Array(N + 1);
+  let r = 0.03 * o.L, z = 0;
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, ph = o.phi0 + o.a1 * u + o.a2 * u * u * u;
+    R[i] = r; Zt[i] = z; PH[i] = ph;
+    r += Math.sin(ph) * o.L / N;
+    z += Math.cos(ph) * o.L / N;
+  }
+  const ca = Math.cos(o.az), sa = Math.sin(o.az);
+  const width = u => o.W * Math.pow(Math.sin(Math.PI * Math.pow(clamp(u, 0, 1), 0.78)), 0.72);
+
+  function pos(u, v) {
+    const uc = clamp(u, 0, 1), f = uc * N, i = Math.min(N - 1, f | 0), t = f - i;
+    const rr = R[i] + (R[i + 1] - R[i]) * t, zz = Zt[i] + (Zt[i + 1] - Zt[i]) * t, ph = PH[i] + (PH[i + 1] - PH[i]) * t;
+    const w = width(uc);
+    const nr = -Math.cos(ph), nz = Math.sin(ph);
+    const tw = o.tw * uc, ct = Math.cos(tw), st = Math.sin(tw);
+    const off = w * (-o.k * v * v
+      + o.ruf * Math.sin(uc * o.fr + o.ph + v * 1.3) * v * v * smooth(0.15, 0.6, uc)
+      + o.ruf * 0.5 * Math.sin(uc * o.fr * 2.3 + o.ph * 2 - v * 2.0) * Math.abs(v) * v * v * uc
+      - 0.10 * Math.exp(-(v * v) / 0.02));
+    const sv = v * w;
+    const sideAmt = sv * ct - off * st, nAmt = sv * st + off * ct;
+    const rad = rr + nr * nAmt, zloc = zz + nz * nAmt, tang = sideAmt + o.bend * uc * uc * o.L;
+    return [ca * rad - sa * tang, sa * rad + ca * tang, zloc];
+  }
+  function inner(u) {
+    const i = Math.round(clamp(u, 0, 1) * N), ph = PH[i];
+    return [-Math.cos(ph) * ca, -Math.cos(ph) * sa, Math.sin(ph)];
+  }
+  return { pos, width, inner };
+}
+
+const C = {
+  magenta:   [0.88, 0.14, 0.48],
+  pink:      [0.97, 0.42, 0.68],
+  paleEdge:  [1.00, 0.88, 0.94],
+  deepMid:   [0.64, 0.06, 0.32],
+  nectar:    [0.86, 0.88, 0.34],
+  backPink:  [0.86, 0.48, 0.66],
+  backGreen: [0.64, 0.74, 0.38],
+  leafD:     [0.08, 0.24, 0.07],
+  leafL:     [0.24, 0.46, 0.14],
+  glassRim:  [0.82, 0.92, 0.98], // Kilau pinggir kaca bening
+  glassTint: [0.28, 0.36, 0.42], // Pantulan tipis kaca bening
+  waterTint: [0.22, 0.44, 0.52], // Air jernih di dalam vas
+};
+
+function addPetal(fr, o, mode, nPts) {
+  const S = petalSurface(o);
+  const spots = [];
+  if (mode === 'lily') {
+    for (let i = 0; i < 65; i++) {
+      spots.push([0.10 + 0.55 * Math.pow(rand(), 1.2), rnd(-0.65, 0.65), rnd(0.003, 0.008) * o.L]);
+    }
+  }
+
+  for (let i = 0; i < nPts; i++) {
+    const u = Math.pow(rand(), 0.85), v = rnd(-1, 1), av = Math.abs(v);
+    const P = S.pos(u, v), e = 0.004;
+    const Pu = S.pos(u + e, v), Pv = S.pos(u, v + e);
+    let nl = norm(cross([Pu[0] - P[0], Pu[1] - P[1], Pu[2] - P[2]], [Pv[0] - P[0], Pv[1] - P[1], Pv[2] - P[2]]));
+    const ni = S.inner(u);
+    if (nl[0] * ni[0] + nl[1] * ni[1] + nl[2] * ni[2] < 0) nl = [-nl[0], -nl[1], -nl[2]];
+    let n = fr.dir(nl);
+    const W = fr.pt(P);
+    let front = n[2] > 0;
+    if (!front) n = [-n[0], -n[1], -n[2]];
+
+    let c;
+    if (mode === 'leaf') {
+      c = mix3(C.leafD, C.leafL, 0.25 + 0.5 * rand() * u);
+      if (av < 0.06) c = mix3(c, C.leafL, 0.6);
+    } else if (front) {
+      c = mix3(C.magenta, C.pink, smooth(0.28, 0.82, av));
+      if (av < 0.10 && u > 0.2) c = mix3(c, C.deepMid, 0.32 * (1 - av / 0.10));
+      c = mix3(c, C.paleEdge, Math.max(smooth(0.76, 1.0, av), smooth(0.84, 1.0, u) * 0.65));
+      const nect = (1 - smooth(0.10, 0.45, u)) * (1 - smooth(0.08, 0.28 + 0.18 * (1 - u), av));
+      c = mix3(c, C.nectar, nect);
+    } else {
+      c = mix3(C.backPink, C.backGreen, (1 - smooth(0.0, 0.35, av)) * 0.7);
+      c = mix3(c, C.paleEdge, smooth(0.78, 1.0, av) * 0.75);
+    }
+
+    if (mode === 'lily' && front) {
+      const w = S.width(u);
+      for (let s = 0; s < spots.length; s++) {
+        const sp = spots[s], du = (u - sp[0]) * o.L, dv = (v - sp[1]) * w;
+        if (du * du * 0.5 + dv * dv < sp[2] * sp[2]) {
+          c = mix3(c, C.deepMid, 0.65);
+          break;
+        }
+      }
+    }
+
+    const diff = Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]);
+    let sh = (0.50 + 0.58 * diff) * (0.68 + 0.32 * smooth(0, 0.3, u)) * (0.90 + 0.18 * rand());
+    if (rand() < 0.05) sh *= 1.22;
+    c = [Math.min(1, c[0] * sh), Math.min(1, c[1] * sh), Math.min(1, c[2] * sh)];
+    put(W, c, rand());
+  }
+}
+
+function petalOpts(L, az, inner) {
+  return {
+    L: L * rnd(0.92, 1.06),
+    W: L * (inner ? rnd(0.21, 0.245) : rnd(0.16, 0.19)),
+    az,
+    phi0: rnd(0.68, 0.88),
+    a1: rnd(0.85, 1.2),
+    a2: rnd(1.1, 2.1),
+    tw: rnd(-0.85, 0.85),
+    bend: rnd(-0.15, 0.15),
+    k: rnd(0.20, 0.36),
+    ruf: rnd(0.20, 0.34),
+    fr: rnd(18, 28),
+    ph: rnd(0, TAU),
+  };
+}
+
+function addStamens(fr, L) {
+  const base = rnd(0, TAU);
+  for (let i = 0; i < 7; i++) {
+    const pist = i === 6, a = pist ? rnd(0, TAU) : base + i * TAU / 6 + rnd(-0.22, 0.22);
+    const len = L * (pist ? 0.78 : rnd(0.56, 0.68)), spread = pist ? 0.12 : rnd(0.28, 0.40);
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const at = t => {
+      const r = spread * len * t * t, z = len * t * (1 - 0.15 * t);
+      return [ca * r, sa * r, z];
+    };
+    for (let k = 0; k < 560; k++) {
+      const t = rand(), p = at(t), j = 0.007 * L;
+      const c = pist ? [0.76, 0.86, 0.48] : mix3([0.86, 0.92, 0.56], [0.98, 0.86, 0.36], t);
+      const sh = rnd(0.75, 1.15);
+      put(fr.pt([p[0] + rnd(-j, j), p[1] + rnd(-j, j), p[2] + rnd(-j, j)]), c.map(x => Math.min(1, x * sh)), rand());
+    }
+    const tip = at(1), t0 = at(0.96), ax = norm([tip[0] - t0[0], tip[1] - t0[1], tip[2] - t0[2]]);
+    const side = norm(cross(ax, [ca, sa, 0.3]));
+    for (let k = 0; k < (pist ? 180 : 440); k++) {
+      const s = rnd(-1, 1), th = rnd(0, TAU), rr = (pist ? 0.022 : 0.02) * L * Math.sqrt(1 - s * s);
+      const along = pist ? ax : side, o2 = cross(along, pist ? side : ax), hl = (pist ? 0.02 : 0.075) * L;
+      const p = [0, 1, 2].map(q => tip[q] + along[q] * s * hl + (o2[q] * Math.cos(th) + (pist ? side[q] : ax[q]) * Math.sin(th)) * rr);
+      const c = pist ? [0.55, 0.68, 0.30] : mix3([0.78, 0.48, 0.10], [0.98, 0.74, 0.18], rand());
+      put(fr.pt(p), c, rand());
+    }
+  }
+}
+
+function addLily(center, axis, L, nPts = 18000) {
+  const fr = frame(center, axis), base = rnd(0, TAU);
+  for (let k = 0; k < 2; k++) {
+    for (let i = 0; i < 3; i++) {
+      const az = base + i * TAU / 3 + (k ? TAU / 6 : 0) + rnd(-0.10, 0.10);
+      addPetal(fr, petalOpts(L, az, k === 1), 'lily', k ? nPts : (nPts * 0.85) | 0);
+    }
+  }
+  addStamens(fr, L);
+}
+
+function addLeaf(origin, axis, az, L) {
+  const fr = frame(origin, axis);
+  addPetal(fr, {
+    L, W: L * 0.15, az,
+    phi0: rnd(0.85, 1.25), a1: rnd(0.2, 0.55), a2: rnd(0, 0.45),
+    tw: rnd(-0.4, 0.4), bend: rnd(-0.1, 0.1), k: 0.48, ruf: 0.04, fr: 9, ph: rnd(0, TAU),
+  }, 'leaf', 8500);
+}
+
+function addBud(center, axis, L) {
+  const fr = frame(center, axis);
+  for (let i = 0; i < 12000; i++) {
+    const s = rand(), th = rnd(0, TAU), rib = Math.cos(3 * th);
+    const rad = 0.16 * L * Math.pow(Math.sin(Math.PI * Math.pow(s, 0.72)), 0.8) * (1 + 0.1 * rib);
+    const p = fr.pt([rad * Math.cos(th), rad * Math.sin(th), s * L]);
+    let n = fr.dir(norm([Math.cos(th), Math.sin(th), 0.25 - s * 0.5]));
+    if (n[2] < 0) n = n.map(x => -x);
+    let c = mix3([0.45, 0.64, 0.26], [0.96, 0.62, 0.76], smooth(0.15, 0.78, s));
+    if (rib < -0.75) c = mix3(c, [0.52, 0.66, 0.28], 0.55);
+    const sh = (0.42 + 0.68 * Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2])) * rnd(0.88, 1.14);
+    put(p, c.map(x => Math.min(1, x * sh)), rand());
+  }
+}
+
+function addStem(a, ctrl, b, rad) {
+  for (let i = 0; i < 3800; i++) {
+    const t = rand(), m = 1 - t, th = rnd(0, TAU);
+    const c = [0, 1, 2].map(q => m * m * a[q] + 2 * m * t * ctrl[q] + t * t * b[q]);
+    const n = [Math.cos(th), 0, Math.sin(th)];
+    const p = [c[0] + n[0] * rad, c[1], c[2] + n[2] * rad];
+    const sh = (0.35 + 0.7 * Math.max(0, n[0] * LIGHT[0] + Math.abs(n[2]) * LIGHT[2])) * rnd(0.85, 1.15);
+    put(p, [0.18 * sh, 0.38 * sh, 0.11 * sh], rand());
+  }
+}
+
+// Vas kaca bening (lebih banyak titik di tepi/bibir/alas agar terlihat bening berkilau, bagian tengah bening)
+function addClearVase() {
+  const bottomY = -2.25;
+  const topY = -0.35;
+  const waterLevelY = -0.75;
+  const zCenter = -0.18;
+
+  for (let i = 0; i < 14000; i++) {
+    const h = rand(); // 0 = dasar vas, 1 = bibir atas vas
+    const y = bottomY + h * (topY - bottomY);
+    // Bentuk vas silinder elegan sedikit melebar ke atas
+    const rad = 0.44 + 0.12 * Math.pow(h, 1.15) + (h > 0.95 ? 0.025 : 0);
+    const th = rnd(-Math.PI * 0.95, Math.PI * 0.95);
+    const edgeFactor = Math.abs(Math.cos(th)); // dekat 0 di pinggir kiri/kanan silinder
+
+    // Bagian tengah depan (edgeFactor tinggi) sangat jarang agar bening, pinggir kaca lebih jelas
+    const isRim = h > 0.94;
+    const isBase = h < 0.08;
+    const keepChance = isRim || isBase ? 0.95 : Math.pow(1.0 - edgeFactor, 1.55) * 0.85 + 0.05;
+    if (rand() > keepChance) continue;
+
+    const x = Math.sin(th) * rad;
+    const z = zCenter + Math.cos(th) * rad * 0.85;
+
+    const spec = Math.pow(Math.max(0, Math.cos(th + 0.55)), 8.0);
+    let col = mix3(C.glassTint, C.glassRim, clamp((1.0 - edgeFactor) * 0.85 + spec * 0.75, 0, 1));
+    if (y < waterLevelY) {
+      col = mix3(col, C.waterTint, 0.35);
+    }
+    const sh = rnd(0.85, 1.22);
+    put([x, y, z], [Math.min(1, col[0] * sh), Math.min(1, col[1] * sh), Math.min(1, col[2] * sh)], rand());
+  }
+
+  // Alas kaca tebal di bagian bawah vas
+  for (let i = 0; i < 2400; i++) {
+    const r = Math.sqrt(rand()) * 0.44;
+    const th = rnd(0, TAU);
+    const y = bottomY + rnd(0, 0.08);
+    const x = Math.cos(th) * r;
+    const z = zCenter + Math.sin(th) * r * 0.85;
+    const sh = rnd(0.8, 1.15);
+    put([x, y, z], [C.glassRim[0] * 0.7 * sh, C.glassRim[1] * 0.75 * sh, C.glassRim[2] * 0.8 * sh], rand());
+  }
+}
+
+function buildScene() {
+  addClearVase();
+  const root = [0.0, -2.05, -0.22];
+
+  const lilies = [
+    { c: [-0.08, 0.92, -0.04], a: [-0.05, 0.45, 0.89], L: 0.78, n: 17000 },
+    { c: [-0.66, 0.56, 0.06],  a: [-0.55, 0.25, 0.80], L: 0.76, n: 17000 },
+    { c: [0.58,  0.52, 0.04],  a: [0.48,  0.22, 0.85], L: 0.75, n: 17000 },
+    { c: [-0.22, 0.10, 0.24],  a: [-0.18, -0.10, 0.98], L: 0.84, n: 20000 },
+    { c: [0.42, -0.12, 0.20],  a: [0.36,  -0.22, 0.91], L: 0.78, n: 18000 },
+    { c: [-0.56, -0.16, 0.18], a: [-0.48, -0.25, 0.84], L: 0.74, n: 16000 },
+  ];
+
+  const bud = { c: [-0.34, 0.96, -0.16], a: [-0.15, 0.96, 0.22], L: 0.62 };
+
+  for (const f of [...lilies, bud]) {
+    const ax = norm(f.a);
+    const ctrl = [f.c[0] * 0.45 - ax[0] * 0.2, f.c[1] * 0.45 - 0.55, f.c[2] * 0.45 - 0.22];
+    addStem(f.c, ctrl, root, 0.024);
+  }
+
+  addLeaf([-0.75, 0.25, -0.10], [-0.6, 0.7, 0.3], 2.7, 0.72);
+  addLeaf([0.74,  0.20, -0.12], [0.6,  0.7, 0.3], 0.3, 0.72);
+  addLeaf([-0.55, -0.45, 0.02], [-0.5, 0.4, 0.5], 3.1, 0.68);
+  addLeaf([0.55,  -0.42, 0.02], [0.5,  0.4, 0.5], 0.1, 0.68);
+  addLeaf([0.05,  0.55, -0.22], [0.1,  0.85, 0.3], 1.4, 0.70);
+
+  addBud(bud.c, bud.a, bud.L);
+  for (const f of lilies) addLily(f.c, f.a, f.L, f.n);
+}
+buildScene();
+
+const VS = `
+attribute vec3 aPos, aCol;
+attribute float aSeed;
+uniform mat3 uR;
+uniform float uT, uF, uAsp, uPs;
+varying vec3 vCol;
+
+vec3 breeze(vec3 p, float t){
+  float h = max(0.0, p.y + 0.45);
+  return vec3(
+    sin(p.y * 1.7 + t * 0.65) * 0.026 * h,
+    cos(p.x * 2.0 + t * 0.50) * 0.015 * h,
+    sin(p.x * 1.5 + p.y * 1.3 + t * 0.55) * 0.020 * h
+  );
+}
+
+void main(){
+  vec3 p = aPos + breeze(aPos, uT);
+  p += 0.0018 * vec3(
+    sin(uT * 1.9 + aSeed * 80.0),
+    cos(uT * 2.1 + aSeed * 65.0),
+    sin(uT * 1.7 + aSeed * 50.0)
+  );
+  vec3 q = uR * p;
+  float w = 6.5 - q.z;
+  gl_Position = vec4(q.x * uF / uAsp, (q.y + 0.14) * uF, (-q.z * 0.12) * w, w);
+  gl_PointSize = uPs * 6.0 / w;
+  vCol = aCol;
+}`;
+
+const FS = `
+precision mediump float;
+varying vec3 vCol;
+void main(){
+  gl_FragColor = vec4(vCol, 1.0);
+}`;
+
+function sh(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const locPos = gl.getAttribLocation(prog, 'aPos');
+const locCol = gl.getAttribLocation(prog, 'aCol');
+const locSeed = gl.getAttribLocation(prog, 'aSeed');
+const U = {};
+for (const n of ['uR', 'uT', 'uF', 'uAsp', 'uPs']) U[n] = gl.getUniformLocation(prog, n);
+
+const stride = 7 * 4;
+const vbo = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(PTS), gl.STATIC_DRAW);
+const totalPts = PTS.length / 7;
+
+gl.enableVertexAttribArray(locPos);
+gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, stride, 0);
+gl.enableVertexAttribArray(locCol);
+gl.vertexAttribPointer(locCol, 3, gl.FLOAT, false, stride, 12);
+gl.enableVertexAttribArray(locSeed);
+gl.vertexAttribPointer(locSeed, 1, gl.FLOAT, false, stride, 24);
+
+let W, H, DPR;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  gl.viewport(0, 0, cv.width, cv.height);
+}
+addEventListener('resize', resize);
+resize();
+
+const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
+addEventListener('pointermove', e => {
+  mouse.tx = e.clientX / W * 2 - 1;
+  mouse.ty = e.clientY / H * 2 - 1;
+});
+
+let paused = false, t = 0, last = performance.now();
+addEventListener('keydown', e => {
+  const tag = e.target && e.target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (e.key === ' ') {
+    paused = !paused;
+    e.preventDefault();
+  }
+});
+
+function frameLoop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (!paused) t += dt;
+
+  mouse.x += (mouse.tx - mouse.x) * 0.05;
+  mouse.y += (mouse.ty - mouse.y) * 0.05;
+
+  // Geser tulisan sedikit mengikuti gerakan kursor agar terasa menempel di gelas vas
+  const shiftX = mouse.x * 14;
+  const shiftY = mouse.y * 8;
+  vaseTextBox.style.transform = `translate(calc(-50% + ${shiftX.toFixed(1)}px), calc(-50% + ${shiftY.toFixed(1)}px))`;
+
+  const ay = Math.sin(t * 0.24) * 0.10 + mouse.x * 0.25;
+  const ax = Math.sin(t * 0.18 + 0.8) * 0.04 + mouse.y * 0.14;
+  const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
+  const R = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy];
+  const asp = cv.width / cv.height;
+
+  gl.depthMask(true);
+  gl.clearColor(0.02, 0.02, 0.028, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LEQUAL);
+
+  gl.uniformMatrix3fv(U.uR, false, R);
+  gl.uniform1f(U.uT, t);
+  gl.uniform1f(U.uAsp, asp);
+  gl.uniform1f(U.uF, Math.min(6.5 / 2.2, 6.5 * asp / 2.0));
+  gl.uniform1f(U.uPs, Math.max(2.3, Math.min(cv.height, cv.width * 1.2) / 900 * 3.5));
+
+  gl.drawArrays(gl.POINTS, 0, totalPts);
+  requestAnimationFrame(frameLoop);
+}
+requestAnimationFrame(frameLoop);
+</script>
+</body>
+</html>
